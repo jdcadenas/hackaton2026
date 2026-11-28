@@ -1,0 +1,33 @@
+COTIZACIÓN N° ALFA-2026-11-001
+Fecha: 27/11/2026
+Proveedor: Alfa Computación C.A.
+RIF: J-12345678-9
+Dirección: Av. Francisco de Miranda, Caracas.
+Contacto: ventas@alfaca.com
+
+Señores:
+Instituto Educativo Nacional Bicentenario La Hoyada
+Presente.-
+
+De acuerdo a su solicitud, cotizamos lo siguiente:
+
+| # | Descripción | Cantidad | Precio Unitario (USD) | Subtotal (USD) |
+|---|-------------|----------|----------------------|----------------|
+| 1 | Computadora de escritorio gama media-alta: Intel Core i5-12400F, 16GB DDR4, SSD 512GB NVMe, NVIDIA RTX 5050 8GB, fuente 600W 80+ White, gabinete ATX. | 11 | 1.150,00 | 12.650,00 |
+| 2 | Monitor LED 24" Full HD, 120Hz, IPS. | 11 | 150,00 | 1.650,00 |
+| 3 | Teclado y ratón USB (kit). | 11 | 25,00 | 275,00 |
+| 4 | Protector eléctrico / UPS 1000VA, 600W, 6 tomas. | 11 | 200,00 | 2.200,00 |
+| **SUBTOTAL** | | | | **16.775,00** |
+| **IVA (16%)** | | | | **2.684,00** |
+| **TOTAL** | | | | **19.459,00** |
+
+**Condiciones comerciales:**
+- Validez de la oferta: 30 días.
+- Tiempo de entrega: 15 días hábiles.
+- Garantía: 12 meses en todos los equipos, soporte técnico en Caracas.
+- **Flete e instalación incluidos en el precio.** La entrega se realizará en la sede del instituto en Caracas.
+- Forma de pago: 50% anticipo, 50% contra entrega.
+
+Atentamente,
+Departamento de Ventas
+Alfa Computación C.A.
