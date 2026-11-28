@@ -398,13 +398,17 @@ def test_evaluation_start_preserves_completed_proposals_and_retry_status(monkeyp
     retryable = _proposal(project.id, "proposal-retry", "fallida.pdf")
     retryable.evaluation_status = EstadoDocumento.ERROR_API_503.value
     retryable.audit_json = None
+    quota_retryable = _proposal(project.id, "proposal-quota-retry", "cuota.pdf")
+    quota_retryable.evaluation_status = EstadoDocumento.ERROR_API_429.value
+    quota_retryable.audit_json = None
     completed_audits = {record.id: record.audit_json for record in completed}
-    db.add_all([project, project_document, *completed, retryable])
+    db.add_all([project, project_document, *completed, retryable, quota_retryable])
     db.commit()
     monkeypatch.setattr(main, "_user", lambda _request: {"username": "carga", "role": "Carga"})
     request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
     page_response = main.project_page(request, project.id, "evaluacion", db)
-    assert b"Reintentar pendientes por error de servidor" in page_response.body
+    assert b"Reintentar pendientes por error de API" in page_response.body
+    assert b"cuota 429" in page_response.body
 
     class NoopThread:
         def __init__(self, target, daemon):
@@ -429,12 +433,15 @@ def test_evaluation_start_preserves_completed_proposals_and_retry_status(monkeyp
     assert all(record.evaluation_status == EstadoDocumento.COMPLETADO.value for record in completed)
     assert retryable.evaluation_status == EstadoDocumento.ERROR_API_503.value
     assert retryable.audit_json is None
+    assert quota_retryable.evaluation_status == EstadoDocumento.ERROR_API_429.value
+    assert quota_retryable.audit_json is None
     run = db.query(EvaluationRun).filter_by(project_id=project.id).one()
     assert run.status == "running"
     snapshot = json.loads(run.project_snapshot_json)
     assert {item["evaluation_status"] for item in snapshot["proposals"]} == {
         EstadoDocumento.COMPLETADO.value,
         EstadoDocumento.ERROR_API_503.value,
+        EstadoDocumento.ERROR_API_429.value,
     }
     db.close()
 

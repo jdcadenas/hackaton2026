@@ -89,6 +89,68 @@ def test_project_pdf_extraction_retries_unavailable_then_uses_fallback(tmp_path,
     assert any("modelo alternativo" in warning for warning in result.advertencias)
 
 
+def test_project_pdf_quota_error_uses_fallback_immediately(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "requerimientos.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4 test")
+    expected = ProjectRequirements(
+        requisitos=[
+            ProjectRequirement(
+                descripcion="Laptop",
+                evidencia=Evidencia(archivo=pdf_path.name, pagina=1, confianza=0.9),
+            )
+        ]
+    )
+    model_calls = []
+
+    class FakeClient:
+        def __enter__(self):
+            self.models = self
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def generate_content(self, **kwargs):
+            model_calls.append(kwargs["model"])
+            if kwargs["model"] == "gemini-3.8-flash":
+                raise ServerError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})
+            return SimpleNamespace(text=expected.model_dump_json())
+
+    monkeypatch.setattr("agent.project_requirements.genai.Client", lambda **_kwargs: FakeClient())
+
+    result = extract_project_requirements(str(pdf_path), api_key="test-key")
+
+    assert model_calls == ["gemini-3.8-flash", "models/gemini-3.5-flash-lite"]
+    assert result.requisitos[0].descripcion == "Laptop"
+    assert any("429" in warning for warning in result.advertencias)
+
+
+def test_project_pdf_quota_failure_on_fallback_is_retryable(tmp_path, monkeypatch):
+    pdf_path = tmp_path / "requerimientos.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4 test")
+    model_calls = []
+
+    class FakeClient:
+        def __enter__(self):
+            self.models = self
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def generate_content(self, **kwargs):
+            model_calls.append(kwargs["model"])
+            raise ServerError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})
+
+    monkeypatch.setattr("agent.project_requirements.genai.Client", lambda **_kwargs: FakeClient())
+
+    result = extract_project_requirements(str(pdf_path), api_key="test-key")
+
+    assert model_calls == ["gemini-3.8-flash", "models/gemini-3.5-flash-lite"]
+    assert result._estado_evaluacion == EstadoDocumento.ERROR_API_429
+    assert "429" in result.advertencias[0]
+
+
 def test_project_pdf_extraction_does_not_fallback_on_non_503_error(tmp_path, monkeypatch):
     pdf_path = tmp_path / "requerimientos.pdf"
     pdf_path.write_bytes(b"%PDF-1.4 test")

@@ -186,6 +186,8 @@ def _decision(
 ) -> str:
     if audit.estado_documento == EstadoDocumento.ERROR_API_503:
         return "No verificada: error temporal 503 de Gemini; puede reintentarse."
+    if audit.estado_documento == EstadoDocumento.ERROR_API_429:
+        return "No verificada: se agotó la cuota API; puede reintentarse con el modelo alternativo."
     if audit.estado_documento == EstadoDocumento.NO_VERIFICADO:
         return "No verificada: el documento no pudo procesarse."
     if audit.estado_documento == EstadoDocumento.PENDIENTE:

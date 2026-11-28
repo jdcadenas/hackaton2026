@@ -500,12 +500,17 @@ def project_page(request: Request, project_id: str, tab: str = "recepcion", db: 
         in {
             EstadoDocumento.PENDIENTE.value,
             EstadoDocumento.ERROR_API_503.value,
+            EstadoDocumento.ERROR_API_429.value,
         }
         for file in files
     )
-    retryable_503_count = sum(
+    retryable_api_error_count = sum(
         file.kind in {"proyecto", "propuesta"}
-        and file.evaluation_status == EstadoDocumento.ERROR_API_503.value
+        and file.evaluation_status
+        in {
+            EstadoDocumento.ERROR_API_503.value,
+            EstadoDocumento.ERROR_API_429.value,
+        }
         for file in files
     )
     evaluation_ready = (
@@ -526,7 +531,7 @@ def project_page(request: Request, project_id: str, tab: str = "recepcion", db: 
             "files": files,
             "evaluation_ready": evaluation_ready,
             "evaluation_retryable_count": retryable_count,
-            "evaluation_retryable_503_count": retryable_503_count,
+            "evaluation_retryable_api_error_count": retryable_api_error_count,
             "tab": tab if tab in {"recepcion", "evaluacion", "revision"} else "recepcion",
             "events": db.scalars(select(AuditEvent).where(AuditEvent.project_id == project_id).order_by(AuditEvent.created_at.desc())).all(),
             "evaluation_runs": evaluation_runs,
@@ -692,6 +697,7 @@ def _evaluate(project_id: str, run_id: str, progress) -> None:
             in {
                 EstadoDocumento.PENDIENTE.value,
                 EstadoDocumento.ERROR_API_503.value,
+                EstadoDocumento.ERROR_API_429.value,
             }
         ]
         project_document = db.scalars(
@@ -707,6 +713,7 @@ def _evaluate(project_id: str, run_id: str, progress) -> None:
                 in {
                     EstadoDocumento.PENDIENTE.value,
                     EstadoDocumento.ERROR_API_503.value,
+                    EstadoDocumento.ERROR_API_429.value,
                 }
                 or not project.requirements_json
             ):
@@ -920,16 +927,18 @@ async def evaluate_stream(request: Request, project_id: str, db: Session = Depen
         in {
             EstadoDocumento.PENDIENTE.value,
             EstadoDocumento.ERROR_API_503.value,
+            EstadoDocumento.ERROR_API_429.value,
         }
     ]
     project_document_retryable = project_document_record.evaluation_status in {
         EstadoDocumento.PENDIENTE.value,
         EstadoDocumento.ERROR_API_503.value,
+        EstadoDocumento.ERROR_API_429.value,
     }
     if not retryable_records and not project_document_retryable:
         raise HTTPException(
             status_code=409,
-            detail="No hay documentos pendientes ni con error temporal 503 para evaluar.",
+            detail="No hay documentos pendientes ni con errores temporales de API para evaluar.",
         )
     run_number = (
         db.scalar(select(func.max(EvaluationRun.run_number)).where(EvaluationRun.project_id == project_id)) or 0

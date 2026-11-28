@@ -118,3 +118,61 @@ def test_init_db_adds_freight_quote_fields_to_legacy_schema(monkeypatch):
     assert "evaluation_runs" in db_module.inspect(engine).get_table_names()
     run_columns = {column["name"] for column in db_module.inspect(engine).get_columns("evaluation_runs")}
     assert {"results_json", "project_snapshot_json", "report_markdown"} <= run_columns
+
+
+def test_init_db_makes_existing_429_documents_retryable(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        project = Project(
+            id="project-quota",
+            title="Compra",
+            requirements_json='{"advertencias":["Cuota agotada (HTTP 429)"]}',
+        )
+        proposal = ProjectFile(
+            id="proposal-quota",
+            project_id=project.id,
+            original_name="oferta.pdf",
+            relative_path="oferta.enc",
+            kind="propuesta",
+            evaluation_status="NO_VERIFICADO",
+            audit_json='{"propuesta":{"anomalias_ingesta":["HTTP 429 RESOURCE_EXHAUSTED"]}}',
+        )
+        base_document = ProjectFile(
+            id="requirements-quota",
+            project_id=project.id,
+            original_name="requerimientos.pdf",
+            relative_path="requerimientos.enc",
+            kind="proyecto",
+            evaluation_status="NO_VERIFICADO",
+        )
+        unrelated_failure = ProjectFile(
+            id="proposal-invalid",
+            project_id=project.id,
+            original_name="invalida.pdf",
+            relative_path="invalida.enc",
+            kind="propuesta",
+            evaluation_status="NO_VERIFICADO",
+            audit_json='{"propuesta":{"anomalias_ingesta":["PDF ilegible"]}}',
+        )
+        session.add_all([project, proposal, base_document, unrelated_failure])
+        session.commit()
+    monkeypatch.setattr(db_module, "engine", engine)
+
+    db_module.init_db()
+
+    with engine.connect() as connection:
+        statuses = dict(
+            connection.exec_driver_sql(
+                "SELECT id, evaluation_status FROM project_files"
+            ).all()
+        )
+    assert statuses == {
+        "proposal-quota": "ERROR_API_429",
+        "requirements-quota": "ERROR_API_429",
+        "proposal-invalid": "NO_VERIFICADO",
+    }

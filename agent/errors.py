@@ -2,6 +2,20 @@ import math
 from typing import Any
 
 
+def is_gemini_quota_error(error: Exception) -> bool:
+    return (
+        getattr(error, "code", None) == 429
+        or getattr(error, "status", None) == "RESOURCE_EXHAUSTED"
+    )
+
+
+def is_gemini_unavailable_error(error: Exception) -> bool:
+    return (
+        getattr(error, "code", None) == 503
+        or getattr(error, "status", None) == "UNAVAILABLE"
+    )
+
+
 def _retry_delay_seconds(value: Any) -> int | None:
     pending = [value]
     while pending:
@@ -41,7 +55,7 @@ def format_gemini_error(error: Exception) -> str:
     code = getattr(error, "code", None)
     status = getattr(error, "status", None)
 
-    if code == 429 or status == "RESOURCE_EXHAUSTED":
+    if is_gemini_quota_error(error):
         delay = _retry_delay_seconds(getattr(error, "details", None))
         if delay:
             return (
@@ -53,7 +67,7 @@ def format_gemini_error(error: Exception) -> str:
             "Gemini agotó la cuota disponible (HTTP 429). "
             "Espera a que se restablezca o revisa el plan y los límites de uso."
         )
-    if code == 503 or status == "UNAVAILABLE":
+    if is_gemini_unavailable_error(error):
         return "Gemini no está disponible temporalmente (HTTP 503). Inténtalo de nuevo más tarde."
     if code == 404 or status == "NOT_FOUND":
         return "El modelo de Gemini no está disponible para esta cuenta (HTTP 404)."

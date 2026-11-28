@@ -7,7 +7,11 @@ from typing import Optional
 from google import genai
 from google.genai import types
 
-from agent.errors import format_gemini_error
+from agent.errors import (
+    format_gemini_error,
+    is_gemini_quota_error,
+    is_gemini_unavailable_error,
+)
 from agent.schemas import ProjectRequirements
 from agent.status import EstadoDocumento
 
@@ -16,13 +20,6 @@ _PRIMARY_MODEL = "gemini-3.8-flash"
 _FALLBACK_MODEL = "models/gemini-3.5-flash-lite"
 _MAX_ATTEMPTS = 5
 _INITIAL_RETRY_DELAY_SECONDS = 2
-
-
-def _is_unavailable_error(error: Exception) -> bool:
-    return (
-        getattr(error, "code", None) == 503
-        or getattr(error, "status", None) == "UNAVAILABLE"
-    )
 
 
 def _request_requirements(
@@ -96,6 +93,7 @@ def extract_project_requirements(
     )
     try:
         with genai.Client(api_key=key) as client:
+            primary_error: Exception | None = None
             for attempt in range(_MAX_ATTEMPTS):
                 try:
                     return _request_requirements(
@@ -106,12 +104,16 @@ def extract_project_requirements(
                         path.name,
                     )
                 except Exception as exc:
-                    if not _is_unavailable_error(exc):
+                    if is_gemini_quota_error(exc):
+                        primary_error = exc
+                        break
+                    if not is_gemini_unavailable_error(exc):
                         return _failure(
                             path,
                             f"No se pudieron extraer los requerimientos: {format_gemini_error(exc)}",
                             EstadoDocumento.NO_VERIFICADO,
                         )
+                    primary_error = exc
                     if attempt + 1 < _MAX_ATTEMPTS:
                         delay = _INITIAL_RETRY_DELAY_SECONDS * (2**attempt)
                         time.sleep(random.uniform(delay * 0.5, delay * 1.5))
@@ -124,21 +126,28 @@ def extract_project_requirements(
                     path.name,
                 )
                 requirements.advertencias.append(
-                    f"El modelo principal no estuvo disponible tras {_MAX_ATTEMPTS} intentos; "
-                    "se usó el modelo alternativo gemini-3.5-flash-lite."
+                    f"Se usó el modelo alternativo {_FALLBACK_MODEL} porque el modelo principal "
+                    f"falló: {format_gemini_error(primary_error)}"
                 )
                 return requirements
             except Exception as exc:
                 status = (
-                    EstadoDocumento.ERROR_API_503
-                    if _is_unavailable_error(exc)
+                    EstadoDocumento.ERROR_API_429
+                    if is_gemini_quota_error(exc)
+                    else EstadoDocumento.ERROR_API_503
+                    if is_gemini_unavailable_error(exc)
                     else EstadoDocumento.NO_VERIFICADO
+                )
+                primary_message = (
+                    format_gemini_error(primary_error)
+                    if primary_error
+                    else "el modelo principal no respondió"
                 )
                 return _failure(
                     path,
-                    f"No se pudieron extraer los requerimientos: el modelo principal respondió "
-                    f"503 tras {_MAX_ATTEMPTS} intentos y falló el modelo alternativo "
-                    f"gemini-3.5-flash-lite: {format_gemini_error(exc)}",
+                    f"No se pudieron extraer los requerimientos: el modelo principal falló "
+                    f"({primary_message}) y también falló el modelo alternativo "
+                    f"{_FALLBACK_MODEL}: {format_gemini_error(exc)}",
                     status,
                 )
     except Exception as exc:

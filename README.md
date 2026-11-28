@@ -196,7 +196,7 @@ En **Recepción**, Carga o Aprobador puede registrar por propuesta una cotizaci�
 
 El botón **Evaluar propuestas de servicios** conserva en pantalla los eventos en vivo: lectura y extracción del PDF base y las propuestas, validaciones, componentes del TCO, cotización del flete usada o faltante, búsquedas web por ítem y resultado. El informe presenta una recomendación solo si hay una propuesta con aritmética y alcance conformes, TCO completo y costo dentro del presupuesto; incluye una matriz de montos declarados, conciliación aritmética y TCO ajustado, y dictámenes cuantificados. Las alertas de precios web son indicativas y no causan descarte automático. Se puede imprimir a PDF desde el navegador o descargar como Markdown/CSV. Los proyectos existentes reciben las columnas nuevas al iniciar la app, pero hay que completar manualmente ciudad, estado, presupuesto y referencia BCV antes de evaluarlos.
 
-Cada documento mantiene un estado de evaluación. Si una propuesta falla por un error temporal 503 de Gemini, queda marcada como reintentable; el botón de reintento procesa solo propuestas pendientes o con ese error y conserva las evaluaciones ya completadas.
+Cada documento mantiene un estado de evaluación. Ante una cuota 429, la extracción prueba `models/gemini-3.5-flash-lite` como alternativa a `gemini-3.8-flash`; si también falla por cuota o disponibilidad 503, queda marcado como reintentable. El botón procesa solo documentos pendientes o con esos errores y conserva las evaluaciones ya completadas. El modelo alternativo pertenece a Gemini y puede estar sujeto a sus propios límites de cuota.
 
 ### Historial y etapas del proceso
 

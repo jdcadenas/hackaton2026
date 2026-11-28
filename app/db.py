@@ -165,6 +165,17 @@ def init_db() -> None:
                     "(SELECT id FROM projects WHERE requirements_json IS NOT NULL))"
                 )
             )
+        connection.execute(
+            text(
+                "UPDATE project_files SET evaluation_status = 'ERROR_API_429' "
+                "WHERE evaluation_status = 'NO_VERIFICADO' AND ("
+                "(kind = 'propuesta' AND (audit_json LIKE '%HTTP 429%' "
+                "OR audit_json LIKE '%RESOURCE_EXHAUSTED%')) "
+                "OR (kind = 'proyecto' AND project_id IN "
+                "(SELECT id FROM projects WHERE requirements_json LIKE '%HTTP 429%' "
+                "OR requirements_json LIKE '%RESOURCE_EXHAUSTED%')))"
+            )
+        )
         run_columns = {column["name"] for column in inspect(connection).get_columns("evaluation_runs")}
         if "report_markdown" not in run_columns:
             connection.execute(text("ALTER TABLE evaluation_runs ADD COLUMN report_markdown TEXT"))

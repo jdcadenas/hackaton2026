@@ -45,6 +45,7 @@ def test_pipeline_persists_bcv_budget_and_market_comparisons(tmp_path, monkeypat
         ],
         totales_declarados=TotalesDeclarados(subtotal=120, impuestos=19.2, total=139.2),
     )
+    offer._advertencias_extraccion = ["Se usó el modelo alternativo gemini-3.5-flash-lite."]
     monkeypatch.setattr("agent.pipeline.extract_proposal", lambda *_args, **_kwargs: offer)
     monkeypatch.setattr(
         "agent.pipeline.research_market_price",
@@ -101,10 +102,12 @@ def test_pipeline_persists_bcv_budget_and_market_comparisons(tmp_path, monkeypat
     assert audit.precios_mercado[0].estado == "sobre_rango_observado"
     assert len(audit.precios_mercado[0].fuentes) == 3
     assert audit.alcance_estado == "cumple"
+    assert not audit.descartada
     assert {"extraccion", "validacion", "tco", "mercado", "completado"} <= {
         stage for stage, _ in trace
     }
     assert any("Cotización Transportes" in message and "25.00 USD" in message for _, message in trace)
+    assert any("modelo alternativo" in message for _, message in trace)
 
 
 def test_pipeline_does_not_discard_on_low_confidence_project_requirements(tmp_path, monkeypatch):
@@ -159,4 +162,24 @@ def test_pipeline_keeps_api_503_proposal_retryable_and_out_of_ranking(tmp_path, 
 
     assert audits[0].estado_documento == EstadoDocumento.ERROR_API_503
     assert not audits[0].descartada
+    assert ranking == []
+
+
+def test_pipeline_keeps_api_429_proposal_retryable_and_out_of_ranking(tmp_path, monkeypatch):
+    proposal_dir = tmp_path / "propuestas"
+    proposal_dir.mkdir()
+    (proposal_dir / "oferta.pdf").write_bytes(b"fixture")
+    failed_proposal = PropuestaExtraida(
+        archivo="oferta.pdf",
+        fuente="pdf",
+        anomalias_ingesta=["Gemini agotó la cuota: 429 RESOURCE_EXHAUSTED"],
+    )
+    failed_proposal._estado_evaluacion = EstadoDocumento.ERROR_API_429
+    monkeypatch.setattr("agent.pipeline.extract_proposal", lambda *_args, **_kwargs: failed_proposal)
+
+    audits, ranking = run_pipeline(str(tmp_path))
+
+    assert audits[0].estado_documento == EstadoDocumento.ERROR_API_429
+    assert not audits[0].descartada
+    assert "puede reintentarse" in audits[0].notas
     assert ranking == []

@@ -80,6 +80,7 @@ class PropuestaExtraida(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     _estado_evaluacion: Optional[EstadoDocumento] = PrivateAttr(default=None)
+    _advertencias_extraccion: list[str] = PrivateAttr(default_factory=list)
 
     archivo: str
     fuente: FuenteEnum

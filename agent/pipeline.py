@@ -68,10 +68,13 @@ def run_pipeline(
             )
             proposal._estado_evaluacion = EstadoDocumento.NO_VERIFICADO
         proposal.archivo = filename
+        for warning in proposal._advertencias_extraccion:
+            report("advertencia", f"{filename}: {warning}")
         extraction_status = proposal._estado_evaluacion
         if extraction_status in {
             EstadoDocumento.NO_VERIFICADO,
             EstadoDocumento.ERROR_API_503,
+            EstadoDocumento.ERROR_API_429,
         }:
             message = "; ".join(proposal.anomalias_ingesta) or "No se pudo verificar el documento."
             report(
@@ -86,7 +89,8 @@ def run_pipeline(
                     alcance_advertencias=[message],
                     notas=(
                         "Error temporal de Gemini; el documento puede reintentarse."
-                        if extraction_status == EstadoDocumento.ERROR_API_503
+                        if extraction_status
+                        in {EstadoDocumento.ERROR_API_503, EstadoDocumento.ERROR_API_429}
                         else "Documento no verificado; requiere corregir el problema antes de evaluarlo."
                     ),
                 )
