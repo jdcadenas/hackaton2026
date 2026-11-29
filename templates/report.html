@@ -3,10 +3,44 @@
 {% block content %}
 {% set run_query = "?run_id=" ~ report_run.id if report_run else "" %}
 <style>
+.print-comparison { display: none; }
 @media print {
+  @page { size: landscape; margin: 10mm; }
+  body { background: white !important; color: #111827 !important; }
+  body > header, body > footer { display: none !important; }
+  main { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
   .report-detail:not([open]) > *:not(summary) { display: block !important; }
   .report-detail > summary { display: none; }
   .report-detail { break-inside: avoid; }
+  .screen-comparison { display: none !important; }
+  .print-comparison { display: block !important; }
+  .print-matrix-group { margin-bottom: 10pt; break-inside: avoid; page-break-inside: avoid; }
+  .print-matrix-group h2 { margin: 0 0 5pt; font-size: 10pt; }
+  .print-matrix-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 7pt;
+    line-height: 1.2;
+  }
+  .print-matrix-table thead { display: table-header-group; }
+  .print-matrix-table tr { break-inside: avoid; page-break-inside: avoid; }
+  .print-matrix-table th,
+  .print-matrix-table td {
+    border: 0.5pt solid #9ca3af;
+    padding: 3pt;
+    vertical-align: top;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .print-matrix-table th {
+    background: #e5e7eb !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 </style>
 <div class="flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -49,7 +83,7 @@
     {% endif %}
   </section>
 
-  <section class="overflow-x-auto rounded-xl border bg-white p-5">
+  <section class="screen-comparison overflow-x-auto rounded-xl border bg-white p-5">
     <h2 class="mb-3 text-lg font-semibold">Matriz comparativa</h2>
     <table class="w-full min-w-[1600px] border-collapse text-left text-xs">
       <thead class="bg-slate-100 uppercase text-slate-600"><tr>
@@ -83,6 +117,80 @@
       {% else %}<tr><td colspan="15" class="p-4 text-slate-500">Aún no hay propuestas.</td></tr>{% endfor %}
       </tbody>
     </table>
+  </section>
+
+  <section class="print-comparison">
+    <div class="print-matrix-group">
+      <h2>Conciliación de montos</h2>
+      <table class="print-matrix-table">
+        <colgroup><col style="width: 6%"><col style="width: 25%"><col style="width: 12%"><col style="width: 12%"><col style="width: 15%"><col style="width: 12%"><col style="width: 18%"></colgroup>
+        <thead><tr>
+          <th>Puesto</th><th>Propuesta</th><th>Subtotal declarado</th><th>Total declarado</th><th>Subtotal recalculado</th><th>Δ subtotal</th><th>Total recalculado</th>
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set audit = row.audit %}
+          {% set totals = audit.propuesta.totales_declarados if audit else none %}
+          {% set arithmetic = row.aritmetica %}
+          <tr>
+            <td>{{ row.posicion or "—" }}</td>
+            <td>{{ row.file.original_name }}</td>
+            <td>{{ "%.2f"|format(totals.subtotal) if totals and totals.subtotal is not none else "—" }} {{ audit.propuesta.moneda if audit else "" }}</td>
+            <td>{{ "%.2f"|format(totals.total) if totals and totals.total is not none else "—" }} {{ audit.propuesta.moneda if audit else "" }}</td>
+            <td>{{ "%.2f"|format(arithmetic.subtotal_items_calculado) if arithmetic and arithmetic.subtotal_items_calculado is not none else "—" }} {{ audit.propuesta.moneda if audit else "" }}</td>
+            <td>{{ "%.2f"|format(arithmetic.diferencia_subtotal) if arithmetic and arithmetic.diferencia_subtotal is not none else "—" }} {{ audit.propuesta.moneda if audit else "" }}</td>
+            <td>{{ "%.2f"|format(arithmetic.total_recalculado) if arithmetic and arithmetic.total_recalculado is not none else "—" }} {{ audit.propuesta.moneda if audit else "" }}</td>
+          </tr>
+        {% else %}<tr><td colspan="7">Aún no hay propuestas.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="print-matrix-group">
+      <h2>TCO y factibilidad financiera</h2>
+      <table class="print-matrix-table">
+        <colgroup><col style="width: 25%"><col style="width: 10%"><col style="width: 11%"><col style="width: 14%"><col style="width: 14%"><col style="width: 13%"><col style="width: 13%"></colgroup>
+        <thead><tr>
+          <th>Propuesta</th><th>Flete</th><th>Recargos</th><th>TCO declarado</th><th>TCO recalculado USD</th><th>Saldo recalculado USD</th><th>Saldo TCO declarado USD</th>
+        </tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set audit = row.audit %}
+          {% set financial = audit.factibilidad_financiera if audit else none %}
+          {% set tco = audit.tco if audit else none %}
+          {% set recalculated_tco = row.tco_recalculado %}
+          <tr>
+            <td>{{ row.file.original_name }}</td>
+            <td>{{ "%.2f"|format(tco.flete) if tco else "—" }} {{ tco.moneda if tco else "" }}</td>
+            <td>{{ "%.2f"|format(tco.recargos) if tco else "—" }} {{ tco.moneda if tco else "" }}</td>
+            <td>{{ "%.2f"|format(tco.total) if tco else "—" }} {{ tco.moneda if tco else "" }}</td>
+            <td>{{ "%.2f"|format(recalculated_tco.usd) if recalculated_tco and recalculated_tco.usd is not none else "—" }}</td>
+            <td>{{ "%.2f"|format(recalculated_tco.diferencia_presupuesto_usd) if recalculated_tco and recalculated_tco.diferencia_presupuesto_usd is not none else "—" }}</td>
+            <td>{{ "%.2f"|format(financial.diferencia_usd) if financial and financial.diferencia_usd is not none else "—" }}</td>
+          </tr>
+        {% else %}<tr><td colspan="7">Aún no hay propuestas.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="print-matrix-group">
+      <h2>Alcance y dictamen</h2>
+      <table class="print-matrix-table">
+        <colgroup><col style="width: 6%"><col style="width: 26%"><col style="width: 16%"><col style="width: 52%"></colgroup>
+        <thead><tr><th>Puesto</th><th>Propuesta</th><th>Alcance</th><th>Dictamen</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          {% set audit = row.audit %}
+          <tr>
+            <td>{{ row.posicion or "—" }}</td>
+            <td>{{ row.file.original_name }}</td>
+            <td>{{ audit.alcance_estado|replace("_", " ") if audit else "Pendiente" }}</td>
+            <td>{{ row.dictamen }}</td>
+          </tr>
+        {% else %}<tr><td colspan="4">Aún no hay propuestas.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
   </section>
 
   {% for row in rows %}
