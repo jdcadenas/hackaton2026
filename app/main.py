@@ -39,6 +39,7 @@ from app.financial_report import build_financial_report, render_markdown
 
 
 LOGGER = logging.getLogger(__name__)
+DUPLICATE_PROPOSAL_ERROR = "Ya existe una propuesta con uno de esos nombres en este proyecto."
 
 
 @asynccontextmanager
@@ -478,17 +479,30 @@ def update_project_details(
 
 
 @app.get("/project/{project_id}")
-def project_page(request: Request, project_id: str, tab: str = "recepcion", db: Session = Depends(get_db)):
+def project_page(
+    request: Request,
+    project_id: str,
+    tab: str = "recepcion",
+    db: Session = Depends(get_db),
+    upload_error: str | None = None,
+    review_saved: str | None = None,
+):
     user = _user(request)
     if not user:
         return RedirectResponse("/login", status_code=303)
     project = _project_or_404(db, project_id)
     files = db.scalars(select(ProjectFile).where(ProjectFile.project_id == project_id).order_by(ProjectFile.original_name)).all()
     proposal_count = sum(file.kind == "propuesta" for file in files)
-    review_pending_count = sum(
-        file.kind == "propuesta" and not file.review_decision
+    review_pending_files = [
+        file
         for file in files
-    )
+        if file.kind == "propuesta"
+        and (
+            file.evaluation_status != EstadoDocumento.COMPLETADO.value
+            or not file.review_decision
+        )
+    ]
+    review_pending_count = len(review_pending_files)
     evaluation_runs = db.scalars(
         select(EvaluationRun)
         .where(EvaluationRun.project_id == project_id)
@@ -533,9 +547,14 @@ def project_page(request: Request, project_id: str, tab: str = "recepcion", db: 
             "evaluation_retryable_count": retryable_count,
             "evaluation_retryable_api_error_count": retryable_api_error_count,
             "tab": tab if tab in {"recepcion", "evaluacion", "revision"} else "recepcion",
+            "upload_error": DUPLICATE_PROPOSAL_ERROR if upload_error == "duplicate_proposal" else None,
             "events": db.scalars(select(AuditEvent).where(AuditEvent.project_id == project_id).order_by(AuditEvent.created_at.desc())).all(),
             "evaluation_runs": evaluation_runs,
             "review_pending_count": review_pending_count,
+            "review_pending_files": review_pending_files,
+            "review_saved": review_saved == "1",
+            "review_total_count": proposal_count,
+            "review_completed_count": proposal_count - review_pending_count,
             "has_completed_evaluation": any(run.status == "completed" for run in evaluation_runs),
             "workflow_statuses": PROJECT_STATUSES,
             "award_candidates": [file for file in files if file.kind == "propuesta" and _award_eligible(file)],
@@ -576,7 +595,10 @@ async def upload_project_files(
         )
     }
     if any(name.casefold() in existing_names for name in filenames):
-        raise HTTPException(status_code=409, detail="Ya existe una propuesta con uno de esos nombres en este proyecto.")
+        return RedirectResponse(
+            f"/project/{project_id}?tab=recepcion&upload_error=duplicate_proposal",
+            status_code=303,
+        )
     if any(Path(name).suffix.lower() not in ALLOWED_PROPOSAL_EXTENSIONS for name in filenames):
         raise HTTPException(status_code=400, detail="Las propuestas deben ser PDF, JPG, PNG o XLSX.")
 
@@ -1075,7 +1097,10 @@ def review_proposal(
     record.review_comment = comment.strip()
     _audit(db, project_id, user, "dictamen_humano", f"{record.original_name}: {decision}. {comment.strip()}")
     db.commit()
-    return RedirectResponse(f"/project/{project_id}?tab=revision", status_code=303)
+    return RedirectResponse(
+        f"/project/{project_id}?tab=revision&review_saved=1#proposal-{record.id}",
+        status_code=303,
+    )
 
 
 @app.post("/project/{project_id}/settings")

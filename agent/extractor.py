@@ -71,12 +71,12 @@ def _xlsx_extract(file_path: str) -> PropuestaExtraida:
         return _failure(filename, FuenteEnum.excel, "El libro Excel no contiene filas.")
 
     def normalized(value: object) -> str:
-        return re.sub(r"\s+", " ", str(value or "").strip().lower())
+        return re.sub(r"\s+", " ", str(value or "").strip().lower().replace("\ufffd", ""))
 
     header_index = None
     columns: dict[str, int] = {}
     aliases = {
-        "descripcion": ("descripción", "descripcion", "producto", "detalle", "ítem", "item"),
+        "descripcion": ("descripción", "descripcion", "descripcin", "producto", "detalle", "ítem", "item"),
         "cantidad": ("cantidad", "cant."),
         "unidad": ("unidad", "und"),
         "precio": ("precio unitario", "precio", "p/u", "pu"),

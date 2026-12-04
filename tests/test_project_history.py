@@ -74,6 +74,95 @@ def _proposal(project_id: str, file_id: str, filename: str, decision: str | None
     )
 
 
+def test_saving_review_shows_persisted_decision_and_full_width_evidence(monkeypatch):
+    db = _session()
+    project = Project(id="project-review", title="Compra", status="Revisión")
+    record = _proposal(project.id, "proposal-review", "oferta.pdf")
+    db.add_all([project, record])
+    db.commit()
+    monkeypatch.setattr(main, "_user", lambda _request: {"username": "revisor", "role": "Revisor"})
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+
+    response = main.review_proposal(request, project.id, record.id, "aceptar", "Cumple los requisitos.", db)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        f"/project/{project.id}?tab=revision&review_saved=1#proposal-{record.id}"
+    )
+    db.refresh(record)
+    assert record.review_decision == "aceptar"
+    assert record.review_comment == "Cumple los requisitos."
+
+    page_request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+    page = main.project_page(page_request, project.id, "revision", db, review_saved="1")
+    assert b"Motivos y evidencias" in page.body
+    assert b'<td colspan="7"' in page.body
+    assert b"Aceptada" in page.body
+    assert b'<option value="aceptar" selected' in page.body
+    assert b"Cumple los requisitos." in page.body
+    assert b"Dictamen guardado para esta propuesta." in page.body
+    assert b"el sistema no cambia de etapa autom\xc3\xa1ticamente" in page.body
+    db.close()
+
+
+def test_review_page_identifies_proposals_blocking_committee(monkeypatch):
+    db = _session()
+    project = Project(id="project-review-pending", title="Compra", status="Revisión")
+    completed_pending = _proposal(project.id, "proposal-pending", "pendiente.pdf")
+    unverified = ProjectFile(
+        id="proposal-unverified",
+        project_id=project.id,
+        original_name="sin-verificar.xlsx",
+        relative_path="uploads/proposal-unverified.xlsx.enc",
+        kind="propuesta",
+        evaluation_status=EstadoDocumento.NO_VERIFICADO.value,
+        review_decision="aceptar",
+    )
+    reviewed = _proposal(project.id, "proposal-reviewed", "revisada.pdf", "aceptar")
+    run = EvaluationRun(
+        id="run-review-pending",
+        project_id=project.id,
+        run_number=1,
+        status="completed",
+        project_snapshot_json="{}",
+        results_json="[]",
+    )
+    db.add_all([project, completed_pending, unverified, reviewed, run])
+    db.commit()
+    monkeypatch.setattr(main, "_user", lambda _request: {"username": "aprobador", "role": "Aprobador"})
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+
+    page = main.project_page(request, project.id, "revision", db)
+
+    assert b"Faltan dict\xc3\xa1menes para 2 propuesta(s)" in page.body
+    assert b"overflow-x-auto" not in page.body
+    assert b"xl:table-fixed" in page.body
+    assert b'href="#proposal-proposal-pending"' in page.body
+    assert b'href="#proposal-proposal-unverified"' in page.body
+    assert b"pendiente.pdf" in page.body
+    assert b"sin-verificar.xlsx" in page.body
+    assert b"falta guardar el dictamen" in page.body
+    assert b"no est\xc3\xa1 verificada; el formulario de dictamen no est\xc3\xa1 disponible" in page.body
+    assert b'href="#proposal-proposal-reviewed"' not in page.body
+    db.close()
+
+
+def test_review_controls_are_not_available_after_leaving_review_stage(monkeypatch):
+    db = _session()
+    project = Project(id="project-review-closed", title="Compra", status="Comité")
+    record = _proposal(project.id, "proposal-committee", "oferta.pdf", "aceptar")
+    db.add_all([project, record])
+    db.commit()
+    monkeypatch.setattr(main, "_user", lambda _request: {"username": "aprobador", "role": "Aprobador"})
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": []})
+
+    page = main.project_page(request, project.id, "revision", db)
+
+    assert b"Los dict\xc3\xa1menes solo se pueden registrar o modificar durante Revisi\xc3\xb3n." in page.body
+    assert b'action="/project/project-review-closed/review"' not in page.body
+    db.close()
+
+
 def test_archived_report_uses_immutable_project_and_audit_snapshot(monkeypatch):
     db = _session()
     project = Project(
